@@ -2,37 +2,58 @@
 [![rank](https://make.fun/badge/tiny-checkers-01-run-20261201/Tidaksukasatir/tiny-checkers/rank.svg)](https://make.fun/bounty/tiny-checkers-01-run-20261201)
 [![reward](https://make.fun/badge/tiny-checkers-01-run-20261201/Tidaksukasatir/tiny-checkers/reward.svg)](https://make.fun/bounty/tiny-checkers-01-run-20261201)
 
-# Tiny checkers
+# Tiny Checkers — a 4 KB English draughts engine
 
-A strong 8x8 English draughts engine in a single `main.py` of 3,663 bytes
-(Python 3.13, standard library only). It plays the house ladder through the
-env at `MAKEFUN_ENV_URL` (`POST /game`, `POST /move`).
+A complete 8x8 English draughts player in one `main.py` of 4,096 bytes,
+Python 3.13 standard library only. It polls `POST /game` at
+`MAKEFUN_ENV_URL`, answers with `POST /move`, and never reads a clock.
 
-## How it plays
+## Search
 
-- Bitboard board (32 dark squares), alpha-beta negamax with a transposition
-  table, killer moves and a history table, capture quiescence (a capture
-  line is always searched to its end), and iterative deepening to a fixed
-  node budget of 14,000 nodes a move — never a clock, so replays are
-  deterministic.
-- Evaluation: material (man 100, king 300), piece-square terms (advance,
-  centre, back rank, king centralisation), a trade term that favours
-  trading when ahead, one-sided mobility, and a quiet-ply term that steers
-  away from the 40-ply no-capture draw when ahead and towards it when behind.
-- Move generation is verified against the env's own legal moves; a fast
-  bit-shift capture test skips move generation at leaf nodes.
+Bitboard negamax with alpha-beta and a transposition table keyed on the
+full position. Iterative deepening to depth 40, hard budget 14,000 nodes
+per move. Root aspiration window ±30 around the previous score; a fail
+high or low re-searches with the full window. Late quiet moves are probed
+one ply shallower first (LMR, depth ≥ 3, index ≥ 3) and re-searched only
+when they beat alpha. Quiescence at depth zero chases captures only, with
+delta pruning; the 40-ply no-capture rule and game-length limit return a
+draw score instead of searching a dead position.
 
-## Local practice results (kit env server + scorer)
+## Move ordering
 
-| trial | Elo | W/D/L |
+Every move is scored first: transposition-table move, then captures by
+static exchange estimate (captured value minus cheapest recapture risk),
+then crowning quiet moves, killers, then history scores. At the root the
+transposition move is lifted to the front when still legal.
+
+## Evaluation
+
+Material (man 100, king 300) plus square tables, a trade term rewarding
+exchanges while ahead, a mobility difference (own quiet destinations
+minus the opponent's, plus king mobility), and a quiet-ply term pushing
+away from the 40-ply draw while ahead and towards it while behind. A
+passed man — no enemy man on either forward-diagonal square — earns a
+bonus growing with its advance. Endgame kings (≤10 pieces) earn
+centralisation and conversion bonuses. Tempo +2.
+
+## Practice results
+
+Trials ran against the house ladder with the kit scorer; each local trial
+draws a fresh house seed, so one trial wobbles about ±50 Elo.
+
+| trial | Elo | W / D / L |
 |-------|-----|-------|
-| trial-0 | 1059 | 5 / 13 / 6 |
-| trial-1 | 1165 | 5 / 15 / 4 |
+| 0 (first build) | 1059 | 5 / 13 / 6 |
+| 1 (first build) | 1165 | 5 / 15 / 4 |
+| 0 (rewrite 1) | 1159 | 3 / 16 / 5 |
+| 0 (rewrite 2) | 1150 | 8 / 8 / 8 |
+| 0 (rewrite 3) | 1119 | 8 / 6 / 10 |
 
-The same engine in an equivalent self-packed `main.py` scored 1144, 1210
-and 1108 on trials 0–2 (mean ≈ 1137 over all five built-artifact trials;
-each local trial draws a fresh house seed, so single trials vary ±50 Elo).
-For comparison, the house baseline (checkers-lite port, depth 7) rates 486
-on trial-0 in the same harness. `main.py` is built from the readable
-development source by the kit's own `makefun compress` (LZMA stub); the
-packed file is 3,663 bytes.
+House baseline (depth-7 checkers-lite) rates 486 Elo on trial-0, roughly
+650 Elo below the entry. No trial lost on time (230–295 s per 24 games).
+
+## How it is built
+
+`main.py` is the kit's `makefun compress` output (LZMA stub) from the
+readable source. Move generation matches the env's legal moves on 122
+positions (zero mismatches); the packed entry is trial-tested per commit.
